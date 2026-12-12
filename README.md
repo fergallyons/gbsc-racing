@@ -29,7 +29,8 @@ manifest.json              — PWA manifest (per-club values injected server-sid
 netlify/edge-functions/    — Deno runtime: club-config.js (branding injection),
                               manifest.js, rewrite-club-links.js
 netlify/functions/         — Node runtime: Stripe checkout, push notifications,
-                              HalSail/tide/weather/eStela/Drive proxies, _club.js
+                              HalSail/tide/weather/eStela/Drive proxies,
+                              safety-pdf.js (archived PDF records), _club.js
                               (shared hostname → club-slug resolution helper)
 
 supabase/
@@ -52,7 +53,7 @@ Connected to Netlify via GitHub. Every push to `main` deploys automatically — 
 
 ## Local development
 
-There's no dev server required for the frontend — open `index.html` directly, or serve the folder statically. `node --check app.js` catches syntax errors before pushing. Netlify Functions need `npm install` (see `package.json`) for their one dependency (`web-push`).
+There's no dev server required for the frontend — open `index.html` directly, or serve the folder statically. `node --check app.js` catches syntax errors before pushing. Netlify Functions need `npm install` (see `package.json`) for their dependencies (`web-push`, `pdfkit`).
 
 ## Adding a new club
 

@@ -1121,8 +1121,18 @@ INSERT INTO schema_migrations (filename) VALUES
   ('055_race_areas.sql'),
   ('056_registration_sail_number.sql'),
   ('057_published_courses_per_race.sql'),
-  ('082_race_day_safety.sql')
+  ('082_race_day_safety.sql'),
+  ('083_safety_pdf_archive.sql')
 ON CONFLICT (filename) DO NOTHING;
+
+-- 083_safety_pdf_archive.sql's actual DDL (the schema_migrations rows just
+-- above only record it as applied — see this file's existing gap for 082,
+-- whose race_day_safety table isn't created anywhere in this template
+-- either. Not fixed here; out of scope for this change). This one's
+-- included for real so a new club's bucket exists from day one:
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('safety-records', 'safety-records', false)
+ON CONFLICT (id) DO NOTHING;
 -- Not included: 034 (buggy, superseded by 035 — see 035's own comments) and
 -- migrations that are seed data specific to another club.
 

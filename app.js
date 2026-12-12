@@ -4577,7 +4577,7 @@ function renderSafetyOversightForm(){
       <input type="date" id="safety-date" value="${escHtml(d.date)}" onchange="if(this.value)_safetyLoadDay(this.value)"
         style="background:var(--navy-input);border:1px solid var(--border);border-radius:8px;color:var(--white);font-family:'Barlow',sans-serif;font-size:.85rem;padding:6px 8px">
       <button class="btn btn-ghost" style="padding:6px 10px" onclick="_safetyLoadDay('${escHtml(d.date)}')" title="Reload">↺</button>
-      ${d.id?`<button class="btn btn-ghost" style="padding:6px 10px" onclick="printSafetyAssessment(_safetyDraft)" title="Print / Save PDF">🖨</button>`:''}
+      ${d.id?`<a class="btn btn-ghost" style="padding:6px 10px;text-decoration:none;display:inline-flex;align-items:center" href="${_safetyPdfUrl(d.id)}" target="_blank" rel="noopener" title="Download the archived PDF record">⬇ PDF</a>`:''}
       <div style="flex:1;min-width:160px;font-size:.78rem;color:var(--muted)">Irish Sailing Pre-Launch Dynamic Risk Assessment — re-assess any time conditions change; each save is a new, timestamped entry.</div>
     </div>
 
@@ -4704,6 +4704,7 @@ async function saveSafetyAssessment(decisionGo){
   await _safetyLoadDay(dateStr);
   await loadSafetyOversight();
   printSafetyAssessment(_safetyDraft); // well-structured print/PDF record of this exact save
+  _safetyEnsureArchived(_safetyDraft.id); // and a durable, downloadable copy on the server
   if(!decisionGo){
     if(!clubSettings.racing_cancelled) await _safetyOfferCancelRacing(payload);
   } else if(clubSettings.racing_cancelled){
@@ -4861,6 +4862,20 @@ function printSafetyAssessment(row){
   a.click();
   document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+// The durable, downloadable record — netlify/functions/safety-pdf.js. Unlike
+// printSafetyAssessment() above (a live render of whatever's in _safetyDraft
+// right now), this always resolves to the one PDF archived at save time,
+// regenerating it server-side only if that save somehow never got archived.
+function _safetyPdfUrl(id){ return _clubFnUrl('safety-pdf')+'&id='+encodeURIComponent(id); }
+// Best-effort: asks the server to archive this exact save as that permanent
+// PDF, right now, instead of waiting for someone to first click ⬇ PDF. Not
+// awaited and never surfaced as an error — the live print view the RO just
+// got from printSafetyAssessment() doesn't depend on this succeeding, and
+// _safetyPdfUrl() above archives lazily on its own first hit regardless.
+function _safetyEnsureArchived(id){
+  if(!id) return;
+  fetch(_safetyPdfUrl(id)).catch(e=>console.warn('Safety Oversight PDF archive',e));
 }
 
 async function saveBoatSettings(whatsapp,bowOffsetM){
