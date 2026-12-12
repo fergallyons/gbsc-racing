@@ -4577,6 +4577,7 @@ function renderSafetyOversightForm(){
       <input type="date" id="safety-date" value="${escHtml(d.date)}" onchange="if(this.value)_safetyLoadDay(this.value)"
         style="background:var(--navy-input);border:1px solid var(--border);border-radius:8px;color:var(--white);font-family:'Barlow',sans-serif;font-size:.85rem;padding:6px 8px">
       <button class="btn btn-ghost" style="padding:6px 10px" onclick="_safetyLoadDay('${escHtml(d.date)}')" title="Reload">↺</button>
+      ${d.id?`<button class="btn btn-ghost" style="padding:6px 10px" onclick="printSafetyAssessment(_safetyDraft)" title="Print / Save PDF">🖨</button>`:''}
       <div style="flex:1;min-width:160px;font-size:.78rem;color:var(--muted)">Irish Sailing Pre-Launch Dynamic Risk Assessment — re-assess any time conditions change; each save is a new, timestamped entry.</div>
     </div>
 
@@ -4702,6 +4703,7 @@ async function saveSafetyAssessment(decisionGo){
   toast(decisionGo?'✅ Assessment saved':'🛑 Assessment saved — No');
   await _safetyLoadDay(dateStr);
   await loadSafetyOversight();
+  printSafetyAssessment(_safetyDraft); // well-structured print/PDF record of this exact save
   if(!decisionGo){
     if(!clubSettings.racing_cancelled) await _safetyOfferCancelRacing(payload);
   } else if(clubSettings.racing_cancelled){
@@ -4723,6 +4725,142 @@ async function _safetyOfferCancelRacing(savedPayload){
   await saveClubSettingsFields({racing_cancelled:true, racing_cancelled_note:note});
   updateRacingCancelledTile();
   toast('🏁 Racing marked cancelled');
+}
+
+// Print-ready record of one saved assessment — same Blob-URL-in-a-new-tab
+// trick as printProtest()/generatePaymentReport(): "PDF" means the
+// browser's own Print → Save as PDF, no library, no build step (see
+// generatePaymentReport's comment re: iOS Safari blocking window.open()
+// after an await — this is exactly that situation, called after two).
+// Takes the full race_day_safety row, not just an id: the insert in
+// saveSafetyAssessment() uses return=minimal, so the row (with its DB id
+// and created_at) only exists once _safetyLoadDay()/loadSafetyOversight()
+// have re-fetched it into _safetyDraft.
+// Hardcoded hex, not var(--…): this opens as its own standalone document
+// with no access to the app's CSS custom properties.
+const SAFETY_PRINT_HEX={low:'#1a7a3a',medium:'#b45309',high:'#c0392b'};
+function printSafetyAssessment(row){
+  if(!row||!row.id){ toast('Nothing saved yet to print'); return; }
+  const v=x=>(x==null||x==='')?'—':x;
+  const dateLabel=new Date((row.date||row.race_day_id)+'T12:00:00').toLocaleDateString('en-IE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const savedAt=new Date(row.created_at).toLocaleString('en-IE',{dateStyle:'medium',timeStyle:'short'});
+  const worst=_safetyWorstRow(row);
+  const controls=row.controls||{};
+
+  const rowsHtml=SAFETY_ROWS.map(r=>{
+    const raw=row[r.col];
+    const risk=r.type==='sel'?(raw?{level:raw,...safetyLevelMeta(raw)}:null):safetyRiskFor(r.key,raw);
+    const valueLabel=raw==null||raw===''?'—':(r.type==='sel'?((r.options.find(([val])=>val===raw)||[])[1]||raw):raw+(r.unit?' '+r.unit:''));
+    const ctrl=controls[r.key];
+    const ctrlCell=!risk?'—':risk.level==='low'?'<span style="color:#888">—</span>'
+      :ctrl?escHtml(ctrl)
+      :'<span style="color:#c0392b;font-style:italic">⚠ No control recorded</span>';
+    return `<tr>
+      <td style="padding:7px 10px;font-weight:600">${r.label}</td>
+      <td style="padding:7px 10px">${escHtml(String(valueLabel))}</td>
+      <td style="padding:7px 10px">${risk?`<span class="status-badge" style="font-size:.78rem;padding:2px 10px;color:${SAFETY_PRINT_HEX[risk.level]};border-color:${SAFETY_PRINT_HEX[risk.level]}">${risk.label}</span>`:'—'}</td>
+      <td style="padding:7px 10px">${ctrlCell}</td>
+    </tr>`;
+  }).join('');
+
+  const decisionColour=row.decision_go?'#1a7a3a':'#c0392b';
+  const decisionLabel=row.decision_go?'✅ GO AFLOAT':'🛑 RACING CANCELLED';
+  const worstLine=worst
+    ?`Highest risk factor: <b style="color:${SAFETY_PRINT_HEX[worst.level]}">${worst.label} (${safetyLevelMeta(worst.level).label})</b>`
+    :'No elevated risk factors recorded';
+
+  const html=`<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<title>Safety Oversight — ${dateLabel}</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Barlow',sans-serif;color:#1a1a2e;padding:32px;max-width:820px;margin:0 auto;font-size:13px;line-height:1.5;}
+  h1{font-family:'Barlow Condensed',sans-serif;font-size:1.8rem;font-weight:800;color:#1B3E93;letter-spacing:.04em;text-transform:uppercase;}
+  .section{margin-bottom:20px;border:1px solid #dde4f0;border-radius:6px;overflow:hidden;page-break-inside:avoid;}
+  .section-head{background:#1B3E93;color:#fff;font-family:'Barlow Condensed',sans-serif;font-size:.85rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:6px 12px;}
+  .section-body{padding:12px;}
+  .field{margin-bottom:10px;}
+  .field-label{font-size:.85rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#666;margin-bottom:2px;}
+  .field-value{font-size:.95rem;color:#1a1a2e;white-space:pre-wrap;}
+  .three-col{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;}
+  .status-badge{display:inline-block;padding:3px 12px;border-radius:20px;font-weight:700;font-family:'Barlow Condensed',sans-serif;border:2px solid #333;letter-spacing:.04em;}
+  table{width:100%;border-collapse:collapse;font-size:.85rem;}
+  thead th{text-align:left;padding:6px 10px;background:#f0f4ff;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:#555;}
+  tbody tr{border-bottom:1px solid #eef2fa;}
+  .footer{margin-top:28px;padding-top:14px;border-top:2px solid #1B3E93;display:flex;justify-content:space-between;font-size:.85rem;color:#888;}
+  .sig-line{border-top:1px solid #333;margin-top:36px;padding-top:4px;font-size:.85rem;color:#666;max-width:320px;}
+  @media print{body{padding:16px;}@page{margin:15mm;size:A4;}button{display:none;}}
+</style>
+</head><body>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+    <div>
+      <h1>Safety Oversight</h1>
+      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1rem;color:#555;margin-top:2px">Pre-Launch Dynamic Risk Assessment · ${dateLabel}</div>
+    </div>
+    <div style="text-align:right">
+      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.1rem;font-weight:700;color:#1B3E93">RaceOps Crest</div>
+      <div style="font-size:.8rem;color:#888;margin-top:2px">Saved ${savedAt}</div>
+      <button onclick="window.print()" style="margin-top:8px;padding:6px 16px;background:#1B3E93;color:#fff;border:none;border-radius:4px;font-family:'Barlow Condensed',sans-serif;font-size:.85rem;font-weight:700;cursor:pointer;letter-spacing:.04em">🖨 Print / Save PDF</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <span class="status-badge" style="font-size:1.1rem;padding:6px 18px;color:${decisionColour};border-color:${decisionColour}">${decisionLabel}</span>
+      <span style="font-size:.85rem;color:#555">${worstLine}</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">Race Day &amp; Contacts</div>
+    <div class="section-body three-col">
+      <div class="field"><div class="field-label">Officer on Duty</div><div class="field-value">${v(escHtml(row.lead_name))}</div></div>
+      <div class="field"><div class="field-label">Lead Phone</div><div class="field-value">${v(escHtml(row.lead_phone))}</div></div>
+      <div class="field"><div class="field-label">VHF Channel</div><div class="field-value">${v(escHtml(row.vhf_channel))}</div></div>
+      <div class="field"><div class="field-label">Shore Contact</div><div class="field-value">${v(escHtml(row.shore_contact_name))}</div></div>
+      <div class="field"><div class="field-label">Shore Contact Phone</div><div class="field-value">${v(escHtml(row.shore_contact_phone))}</div></div>
+      <div class="field"><div class="field-label">Sunset</div><div class="field-value">${v(row.sunset_time)}</div></div>
+      <div class="field"><div class="field-label">Boats Racing</div><div class="field-value">${v(row.boats_racing)}</div></div>
+      <div class="field"><div class="field-label">Sailors / Crew Afloat</div><div class="field-value">${v(row.sailors_afloat)}</div></div>
+    </div>
+  </div>
+
+  ${(row.forecast_text||row.other_factors)?`
+  <div class="section">
+    <div class="section-head">Conditions</div>
+    <div class="section-body">
+      ${row.forecast_text?`<div class="field"><div class="field-label">Forecast</div><div class="field-value">${escHtml(row.forecast_text)}</div></div>`:''}
+      ${row.other_factors?`<div class="field" style="margin-top:${row.forecast_text?'10px':'0'}"><div class="field-label">Other Factors</div><div class="field-value">${escHtml(row.other_factors)}</div></div>`:''}
+    </div>
+  </div>`:''}
+
+  <div class="section">
+    <div class="section-head">Risk Factors &amp; Mitigations</div>
+    <div class="section-body" style="padding:0">
+      <table>
+        <thead><tr><th>Factor</th><th>Value</th><th>Risk</th><th>Mitigation / Control</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="sig-line">${v(escHtml(row.lead_name))} · Officer on Duty</div>
+
+  <div class="footer">
+    <span>RaceOps Crest · Safety Oversight #${row.id}</span>
+    <span>Irish Sailing Pre-Launch Dynamic Risk Assessment</span>
+  </div>
+</body></html>`;
+
+  const blob=new Blob([html],{type:'text/html'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.target='_blank'; a.rel='noopener';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
 async function saveBoatSettings(whatsapp,bowOffsetM){
